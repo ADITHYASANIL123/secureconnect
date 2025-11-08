@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <title>Wi-Fi Safety Scanner</title>
+  <style>
+    body {
+      font-family: 'Segoe UI', sans-serif;
+      background-color: #f4f4f4;
+      margin: 0;
+      padding: 0;
+    }
+    header {
+      background-color: #222;
+      color: white;
+      padding: 16px;
+      text-align: center;
+    }
+    .container {
+      max-width: 800px;
+      margin: 20px auto;
+      background: white;
+      padding: 20px;
+      border-radius: 12px;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+    #scanBtn {
+      background: #0078D7;
+      color: white;
+      border: none;
+      padding: 10px 16px;
+      border-radius: 8px;
+      cursor: pointer;
+    }
+    #scanBtn:hover {
+      background: #005ea8;
+    }
+    .card {
+      border: 1px solid #ddd;
+      border-radius: 10px;
+      padding: 12px;
+      margin-top: 12px;
+    }
+    .meta {
+      font-size: 0.9em;
+      color: #555;
+    }
+    .score {
+      font-size: 1.2em;
+      font-weight: bold;
+      padding: 6px 10px;
+      border-radius: 6px;
+    }
+    .good { color: green; }
+    .mid { color: orange; }
+    .bad { color: red; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Wi-Fi Safety Scanner</h1>
+  </header>
+  <div class="container">
+    <button id="scanBtn">Scan Wi-Fi</button>
+    <p id="status">Click "Scan Wi-Fi" to begin</p>
+    <div id="results"></div>
+  </div>
+
+  <script>
+  async function scanNow(){
+    document.getElementById('status').textContent = 'Scanning… (please wait)';
+    document.getElementById('results').innerHTML = '';
+    try{
+      const r = await fetch('/api/scan');
+      if(!r.ok) throw new Error(await r.text());
+      const data = await r.json();
+      document.getElementById('status').textContent = 'Found ' + data.networks.length + ' networks — ' + data.timestamp;
+      const container = document.getElementById('results');
+      data.networks.forEach(n => {
+        const cls = n.score >= 75 ? 'good' : (n.score >= 45 ? 'mid' : 'bad');
+        const bssid = (n.bssids && n.bssids.length) ? n.bssids.join(', ') : '(none)';
+        const sp = (n.signal_percent === null || n.signal_percent === undefined) ? 'N/A' : n.signal_percent + '%';
+        const reasons = (n.reasons && n.reasons.length) ? '<ul>' + n.reasons.map(x => `<li>${x}</li>`).join('') + '</ul>' : '';
+        const html = `
+          <div class="card">
+            <div style="display:flex;justify-content:space-between;align-items:center">
+              <div><strong>${n.ssid || '(hidden SSID)'}</strong><div class="meta">${bssid}</div></div>
+              <div class="score ${cls}">${n.score}</div>
+            </div>
+            <div class="meta">Encryption: ${n.encryption} | Signal: ${sp} | Band: ${n.band}</div>
+            <div style="margin-top:8px">${reasons}</div>
+          </div>`;
+        container.insertAdjacentHTML('beforeend', html);
+      });
+    }catch(e){
+      document.getElementById('status').textContent = 'Scan failed: ' + e;
+    }
+  }
+  document.getElementById('scanBtn').addEventListener('click', scanNow);
+  </script>
+</body>
+</html>
