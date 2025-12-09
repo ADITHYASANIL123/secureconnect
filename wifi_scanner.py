@@ -1,117 +1,170 @@
 # wifi_scanner.py
 import subprocess
 import re
+import os
 
-# small local OUI sample map (expand as you like)
-OUI_SAMPLE = {
-    "44:65:0d": "Apple, Inc.",
-    "00:1a:2b": "Cisco Systems",
-    "b8:27:eb": "Raspberry Pi Foundation",
-    "60:eb:69": "Intel Corporation",
-    "fc:ec:da": "TP-LINK TECHNOLOGIES CO.,LTD.",
-    "3c:5a:b4": "Samsung Electronics",
-    # add more common OUIs you want to recognize (lowercase, no separators)
-}
+def load_vendor_map():
+    """
+    Load vendor map from vendor_oui.txt placed next to this file.
+    Acceptable lines:
+      44:65:0D  Apple, Inc.
+      0065B3  Some Vendor
+    Comments (#) and blank lines ignored.
+    """
+    vendor_map = {}
+    fname = os.path.join(os.path.dirname(__file__), "vendor_oui.txt")
+    try:
+        with open(fname, "r", encoding="utf-8", errors="ignore") as f:
+            for raw in f:
+                line = raw.strip()
+                if not line or line.startswith("#"):
+                    continue
+                parts = line.split()
+                if len(parts) < 2:
+                    continue
+                prefix = parts[0].upper().replace("-", ":")
+                # normalize AABBCC -> AA:BB:CC
+                if len(prefix) == 6 and ":" not in prefix:
+                    prefix = ":".join([prefix[i:i+2] for i in range(0, 6, 2)])
+                # store both normalized forms (with and without colons) for easier lookup
+                prefix_colon = prefix
+                prefix_nocolon = prefix.replace(":", "")
+                vendor = " ".join(parts[1:]).strip()
+                vendor_map[prefix_colon] = vendor
+                vendor_map[prefix_nocolon] = vendor
+    except Exception:
+        # If file missing or unreadable, vendor_map stays empty.
+        pass
+    return vendor_map
+
+VENDOR_MAP = load_vendor_map()
 
 def lookup_vendor_local(mac):
-    """Lookup MAC vendor from small local table. mac expected as 'aa:bb:cc:dd:ee:ff'"""
+    """
+    Lookup vendor for a MAC. Try both 'AA:BB:CC' and 'AABBCC' forms.
+    Returns vendor string or 'Unknown'.
+    """
     if not mac:
-        return None
-    prefix = mac.replace('-', ':').lower().split(':')[0:3]
-    key = ':'.join(prefix)
-    # normalize to only hex pairs without separators
-    compact = ''.join(prefix)
-    # try both 'aa:bb:cc' and 'aabbcc' forms
-    if key in OUI_SAMPLE:
-        return OUI_SAMPLE[key]
-    if compact in OUI_SAMPLE:
-        return OUI_SAMPLE[compact]
-    # try matching by first 3 pairs collapsed to lowercase without separators
-    k2 = ':'.join(prefix)
-    return OUI_SAMPLE.get(k2)
+        return "Unknown"
+    m = mac.upper().replace("-", ":")
+    parts = m.split(":")
+    if len(parts) < 3:
+        return "Unknown"
+    prefix_colon = ":".join(parts[0:3])
+    prefix_nocolon = "".join(parts[0:3])
+    # try colon form then no-colon form
+    return VENDOR_MAP.get(prefix_colon) or VENDOR_MAP.get(prefix_nocolon) or "Unknown"
 
 def scan_available_networks_windows():
     """
-    Use `netsh wlan show networks mode=bssid` to list visible networks.
-    Returns list of dicts:
-      {ssid, bssids, signal_percent, signal_dbm, encryption, channel (int or None), vendor_map}
+    Run `netsh wlan show networks mode=bssid` and parse output into:
+      { ssid, bssids, signal_percent, signal_dbm, encryption, channel, band, vendors }
     """
     try:
         out = subprocess.check_output(
             ["netsh", "wlan", "show", "networks", "mode=bssid"],
             text=True, encoding="utf-8", errors="ignore"
         )
-    except subprocess.CalledProcessError:
+    except Exception:
         return []
 
     networks = []
-    current = {}
-    # Parse line-by-line; netsh prints "SSID 1 : <name>", "BSSID 1 : <mac>", "Signal : 78%", "Channel : 11"
+    current = None
+
     for raw in out.splitlines():
         line = raw.strip()
-        m_ssid = re.match(r"^SSID\s+\d+\s+:\s+(.*)$", line)
+
+        # SSID line
+        m_ssid = re.match(r"^SSID\s+\d+\s*:\s*(.*)$", line, re.IGNORECASE)
         if m_ssid:
-            if current.get("ssid"):
+            if current and current.get("ssid"):
                 networks.append(current)
-            current = {"ssid": m_ssid.group(1).strip(), "bssids": [], "signal_percent": None, "encryption": None, "channel": None}
+            ss = m_ssid.group(1).strip()
+            current = {
+                "ssid": ss or "(hidden)",
+                "bssids": [],
+                "signal_percent": None,
+                "encryption": None,
+                "channel": None,
+                "radio": None
+            }
             continue
 
-        m_bssid = re.match(r"^BSSID\s+\d+\s+:\s+([0-9A-Fa-f:-]+)$", line)
-        if m_bssid and current:
+        if current is None:
+            continue
+
+        # BSSID
+        m_bssid = re.match(r"^BSSID\s+\d+\s*:\s*([0-9A-Fa-f:-]+)$", line)
+        if m_bssid:
             current["bssids"].append(m_bssid.group(1).strip().lower())
             continue
 
-        m_sig = re.match(r"^Signal\s+:\s+(\d+)%$", line)
-        if m_sig and current:
+        # Signal
+        m_sig = re.match(r"^Signal\s*:\s*(\d+)%", line, re.IGNORECASE)
+        if m_sig:
             try:
                 current["signal_percent"] = int(m_sig.group(1))
             except:
                 current["signal_percent"] = None
             continue
 
-        m_auth = re.match(r"^(Authentication|Authentication\s*:\s*)[: ]*\s*(.+)$", line)
-        if m_auth and current:
-            # sometimes netsh shows "Authentication : WPA2-Personal"
-            current["encryption"] = m_auth.group(2).strip() if m_auth.group(2) else current.get("encryption")
+        # Authentication/Encryption
+        m_auth = re.match(r"^Authentication\s*:\s*(.+)$", line, re.IGNORECASE)
+        if m_auth:
+            current["encryption"] = m_auth.group(1).strip()
             continue
 
-        m_channel = re.match(r"^Channel\s+:\s+(\d+)$", line)
-        if m_channel and current:
+        # Channel
+        m_ch = re.match(r"^Channel\s*:\s*(\d+)", line, re.IGNORECASE)
+        if m_ch:
             try:
-                current["channel"] = int(m_channel.group(1))
+                current["channel"] = int(m_ch.group(1))
             except:
                 current["channel"] = None
             continue
 
+        # Radio type (802.11n/ac/ax etc)
+        m_radio = re.match(r"^Radio type\s*:\s*(.+)$", line, re.IGNORECASE)
+        if m_radio:
+            current["radio"] = m_radio.group(1).strip()
+            continue
+
     # append last
-    if current.get("ssid"):
+    if current and current.get("ssid"):
         networks.append(current)
 
-    # Normalize & compute signal_dbm, vendor lookup, band
     normalized = []
     for n in networks:
-        sig_pct = n.get("signal_percent")
+        sp = n.get("signal_percent")
         sig_dbm = None
-        if sig_pct is not None:
-            # map 0..100% -> -100..-50 dBm (approx)
-            sig_dbm = -100 + (sig_pct * 50.0 / 100.0)
+        if sp is not None:
+            try:
+                sig_dbm = -100 + (sp * 50.0 / 100.0)  # map 0..100 -> -100..-50
+            except:
+                sig_dbm = None
 
-        channel = n.get("channel")
-        # map channel to band
+        ch = n.get("channel")
         band = None
-        if channel is not None:
-            if 1 <= channel <= 14:
+        if ch is not None:
+            if 1 <= ch <= 14:
                 band = "2.4GHz"
-            elif 36 <= channel <= 165:
+            elif 36 <= ch <= 165:
+                band = "5GHz"
+            else:
+                band = "Unknown"
+        else:
+            radio = (n.get("radio") or "").lower()
+            if any(x in radio for x in ["802.11n", "802.11g", "802.11b"]):
+                band = "2.4GHz"
+            elif any(x in radio for x in ["802.11ac", "802.11a", "802.11ax"]):
                 band = "5GHz"
             else:
                 band = "Unknown"
 
-        # vendor lookup for each BSSID (use first vendor found)
-        vendor_map = []
-        for b in n.get("bssids", []):
-            v = lookup_vendor_local(b)
-            vendor_map.append({"bssid": b, "vendor": v or "Unknown"})
+        # vendor lookup per bssid
+        vendors = []
+        for b in (n.get("bssids") or []):
+            vendors.append({"bssid": b, "vendor": lookup_vendor_local(b)})
 
         normalized.append({
             "ssid": n.get("ssid"),
@@ -119,12 +172,16 @@ def scan_available_networks_windows():
             "signal_percent": n.get("signal_percent"),
             "signal_dbm": sig_dbm,
             "encryption": n.get("encryption") or "Unknown",
-            "channel": channel,
+            "channel": ch,
             "band": band,
-            "vendors": vendor_map
+            "vendors": vendors
         })
+
     return normalized
 
-# public function used by app
 def scan():
     return scan_available_networks_windows()
+
+if __name__ == "__main__":
+    import json
+    print(json.dumps(scan(), indent=2))

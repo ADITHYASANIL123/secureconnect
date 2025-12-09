@@ -1,102 +1,504 @@
-<!DOCTYPE html>
-<html lang="en">
+<!doctype html>
+<html>
 <head>
-  <meta charset="UTF-8">
-  <title>Wi-Fi Safety Scanner</title>
+  <meta charset="utf-8"/>
+  <meta name="viewport" content="width=device-width,initial-scale=1"/>
+  <title>SecureConnect – Wi-Fi Threat Detector</title>
   <style>
-    body {
-      font-family: 'Segoe UI', sans-serif;
-      background-color: #f4f4f4;
+    :root {
+      --bg: #050816;
+      --bg-alt: #050b1a;
+      --card: #0b1020;
+      --card-border: #1f2937;
+      --accent: #3b82f6;
+      --accent-soft: rgba(59,130,246,0.25);
+      --secure: #22c55e;
+      --moderate: #f97316;
+      --unsafe: #ef4444;
+      --text-main: #e5e7eb;
+      --text-muted: #9ca3af;
+      --badge-bg: #111827;
+      --evil: #f97316;
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      height: 100%;
       margin: 0;
-      padding: 0;
     }
+
+    body {
+      font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+      background: radial-gradient(circle at top, #111827 0, #020617 40%, #000 100%);
+      color: var(--text-main);
+      display: flex;
+      flex-direction: column;
+    }
+
     header {
-      background-color: #222;
-      color: white;
-      padding: 16px;
-      text-align: center;
+      background: linear-gradient(90deg, #0f172a, #020617);
+      border-bottom: 1px solid #1f2937;
+      color: #e5e7eb;
+      padding: 16px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      position: sticky;
+      top: 0;
+      z-index: 10;
     }
-    .container {
-      max-width: 800px;
-      margin: 20px auto;
-      background: white;
-      padding: 20px;
-      border-radius: 12px;
-      box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 10px;
     }
-    #scanBtn {
-      background: #0078D7;
-      color: white;
-      border: none;
-      padding: 10px 16px;
-      border-radius: 8px;
+
+    .brand-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 30% 20%, #3b82f6 0, #0ea5e9 30%, #020617 70%);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      box-shadow: 0 0 18px rgba(59,130,246,0.7);
+      font-size: 18px;
+    }
+
+    .brand-main {
+      font-weight: 600;
+      font-size: 18px;
+    }
+
+    .brand-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .header-meta {
+      text-align: right;
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .main {
+      flex: 1;
+      max-width: 1200px;
+      margin: 18px auto 0;
+      padding: 0 16px 20px;
+      width: 100%;
+    }
+
+    .controls {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      flex-wrap: wrap;
+      margin-bottom: 16px;
+    }
+
+    button {
+      background: radial-gradient(circle at top left, #3b82f6 0, #1d4ed8 40%, #020617 100%);
+      color: #e5e7eb;
+      border: 1px solid rgba(59,130,246,0.5);
+      padding: 9px 14px;
+      border-radius: 999px;
       cursor: pointer;
+      font-weight: 600;
+      font-size: 14px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      box-shadow: 0 0 16px rgba(37,99,235,0.35);
+      transition: transform 0.06s ease, box-shadow 0.06s ease, background 0.1s ease;
     }
-    #scanBtn:hover {
-      background: #005ea8;
+
+    button:hover {
+      transform: translateY(-1px);
+      box-shadow: 0 0 20px rgba(59,130,246,0.6);
     }
+
+    button:active {
+      transform: translateY(0);
+      box-shadow: 0 0 10px rgba(59,130,246,0.3);
+    }
+
+    #evilBtn {
+      background: radial-gradient(circle at top left, #f97316 0, #ea580c 40%, #020617 100%);
+      border-color: rgba(248,113,113,0.7);
+      box-shadow: 0 0 16px rgba(248,113,113,0.35);
+    }
+
+    #evilBtn::before {
+      content: "⚠";
+      font-size: 16px;
+    }
+
+    .status {
+      color: var(--text-muted);
+      font-size: 13px;
+    }
+
+    .legend {
+      margin-left: auto;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .legend span {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      background: rgba(15,23,42,0.8);
+      border: 1px solid #1f2937;
+    }
+
+    .dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 999px;
+    }
+
+    .dot.secure { background: var(--secure); }
+    .dot.moderate { background: var(--moderate); }
+    .dot.unsafe { background: var(--unsafe); }
+
+    #networks {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 14px;
+    }
+
     .card {
-      border: 1px solid #ddd;
-      border-radius: 10px;
-      padding: 12px;
-      margin-top: 12px;
+      background: radial-gradient(circle at top left, rgba(37,99,235,0.16) 0, var(--card) 40%);
+      border-radius: 18px;
+      padding: 14px 16px 12px;
+      border: 1px solid var(--card-border);
+      box-shadow: 0 12px 32px rgba(15,23,42,0.7);
+      position: relative;
+      overflow: hidden;
     }
+
+    .card::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background: radial-gradient(circle at top right, rgba(56,189,248,0.12), transparent 65%);
+      opacity: 0.7;
+      pointer-events: none;
+    }
+
+    .card-inner {
+      position: relative;
+      z-index: 1;
+    }
+
+    .row {
+      display: flex;
+      justify-content: space-between;
+      align-items: flex-start;
+      gap: 10px;
+    }
+
+    .ssid {
+      font-weight: 600;
+      font-size: 17px;
+      letter-spacing: 0.02em;
+    }
+
+    .ssid span {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-left: 6px;
+    }
+
     .meta {
-      font-size: 0.9em;
-      color: #555;
+      color: var(--text-muted);
+      font-size: 12px;
+      margin-top: 4px;
     }
+
+    .score-block {
+      text-align: right;
+      min-width: 78px;
+    }
+
+    .score-label {
+      font-size: 11px;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--text-muted);
+      margin-bottom: 2px;
+    }
+
     .score {
-      font-size: 1.2em;
-      font-weight: bold;
-      padding: 6px 10px;
-      border-radius: 6px;
+      font-size: 24px;
+      font-weight: 700;
+      padding: 4px 10px;
+      border-radius: 999px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      border: 1px solid transparent;
+      box-shadow: 0 0 12px rgba(34,197,94,0.4);
     }
-    .good { color: green; }
-    .mid { color: orange; }
-    .bad { color: red; }
+
+    .score.secure {
+      color: var(--secure);
+      border-color: rgba(34,197,94,0.6);
+      box-shadow: 0 0 16px rgba(34,197,94,0.35);
+    }
+
+    .score.moderate {
+      color: var(--moderate);
+      border-color: rgba(249,115,22,0.7);
+      box-shadow: 0 0 16px rgba(249,115,22,0.35);
+    }
+
+    .score.unsafe {
+      color: var(--unsafe);
+      border-color: rgba(239,68,68,0.7);
+      box-shadow: 0 0 20px rgba(239,68,68,0.6);
+    }
+
+    .level {
+      font-size: 11px;
+      margin-top: 3px;
+      color: var(--text-muted);
+    }
+
+    .level span {
+      padding: 2px 6px;
+      border-radius: 999px;
+      background: rgba(15,23,42,0.8);
+      border: 1px solid #1f2937;
+    }
+
+    .level.secure span { border-color: rgba(34,197,94,0.7); }
+    .level.moderate span { border-color: rgba(249,115,22,0.7); }
+    .level.unsafe span { border-color: rgba(239,68,68,0.8); }
+
+    .summary {
+      margin-top: 8px;
+      font-weight: 500;
+      color: #e5e7eb;
+      font-size: 13px;
+    }
+
+    .summary.unsafe {
+      color: #fecaca;
+    }
+
+    .badges {
+      margin-top: 6px;
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      font-size: 10px;
+    }
+
+    .badge {
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: var(--badge-bg);
+      border: 1px solid #1f2937;
+      color: var(--text-muted);
+      text-transform: uppercase;
+      letter-spacing: 0.08em;
+    }
+
+    .badge-evil {
+      border-color: rgba(249,115,22,0.9);
+      color: #fed7aa;
+      background: radial-gradient(circle at top left, rgba(249,115,22,0.26), #111827);
+    }
+
+    .reasons {
+      margin-top: 8px;
+      font-size: 12px;
+      color: #d1d5db;
+    }
+
+    .reasons ul {
+      padding-left: 18px;
+      margin: 6px 0 0;
+    }
+
+    .reasons li {
+      margin-bottom: 2px;
+    }
+
+    footer {
+      background: #020617;
+      color: var(--text-muted);
+      padding: 10px 14px;
+      text-align: center;
+      font-size: 12px;
+      border-top: 1px solid #1f2937;
+    }
+
+    footer span {
+      color: #e5e7eb;
+    }
+
+    @media (max-width: 640px) {
+      header {
+        flex-direction: column;
+        align-items: flex-start;
+      }
+      .header-meta {
+        text-align: left;
+      }
+      .legend {
+        width: 100%;
+        justify-content: flex-start;
+      }
+    }
   </style>
 </head>
 <body>
   <header>
-    <h1>Wi-Fi Safety Scanner</h1>
+    <div class="brand">
+      <div class="brand-icon">🛡️</div>
+      <div>
+        <div class="brand-main">SecureConnect</div>
+        <div class="brand-sub">Wi-Fi &amp; Evil Twin Threat Detector</div>
+      </div>
+    </div>
+    <div class="header-meta">
+      <div>Local Scan · No credentials stored</div>
+      <div style="font-size:11px;">Analyze nearby Wi-Fi before you connect.</div>
+    </div>
   </header>
-  <div class="container">
-    <button id="scanBtn">Scan Wi-Fi</button>
-    <p id="status">Click "Scan Wi-Fi" to begin</p>
-    <div id="results"></div>
+
+  <div class="main">
+    <div class="controls">
+      <button id="scanBtn">Live Scan</button>
+      <button id="evilBtn">Evil Twin Demo</button>
+      <div class="status" id="status">Click <strong>Live Scan</strong> to analyze nearby Wi-Fi (no connection is made).</div>
+      <div class="legend">
+        <span><span class="dot secure"></span> Secure</span>
+        <span><span class="dot moderate"></span> Moderate</span>
+        <span><span class="dot unsafe"></span> Unsafe</span>
+      </div>
+    </div>
+
+    <div id="networks"></div>
   </div>
 
-  <script>
-  async function scanNow(){
-    document.getElementById('status').textContent = 'Scanning… (please wait)';
-    document.getElementById('results').innerHTML = '';
-    try{
-      const r = await fetch('/api/scan');
-      if(!r.ok) throw new Error(await r.text());
-      const data = await r.json();
-      document.getElementById('status').textContent = 'Found ' + data.networks.length + ' networks — ' + data.timestamp;
-      const container = document.getElementById('results');
-      data.networks.forEach(n => {
-        const cls = n.score >= 75 ? 'good' : (n.score >= 45 ? 'mid' : 'bad');
-        const bssid = (n.bssids && n.bssids.length) ? n.bssids.join(', ') : '(none)';
-        const sp = (n.signal_percent === null || n.signal_percent === undefined) ? 'N/A' : n.signal_percent + '%';
-        const reasons = (n.reasons && n.reasons.length) ? '<ul>' + n.reasons.map(x => `<li>${x}</li>`).join('') + '</ul>' : '';
-        const html = `
-          <div class="card">
-            <div style="display:flex;justify-content:space-between;align-items:center">
-              <div><strong>${n.ssid || '(hidden SSID)'}</strong><div class="meta">${bssid}</div></div>
-              <div class="score ${cls}">${n.score}</div>
-            </div>
-            <div class="meta">Encryption: ${n.encryption} | Signal: ${sp} | Band: ${n.band}</div>
-            <div style="margin-top:8px">${reasons}</div>
-          </div>`;
-        container.insertAdjacentHTML('beforeend', html);
-      });
-    }catch(e){
-      document.getElementById('status').textContent = 'Scan failed: ' + e;
-    }
+  <footer>
+    <span>SecureConnect</span> · Router Security &amp; Evil Twin Detection · Team: Adithya, Shreyas, Prithviraj
+  </footer>
+
+<script>
+const renderNetworks = (data) => {
+  const container = document.getElementById('networks');
+  container.innerHTML = '';
+  if (!data.networks || data.networks.length === 0) {
+    container.innerHTML = '<div style="color:#9ca3af;font-size:13px">No networks found. Ensure Wi-Fi is turned on and try again.</div>';
+    return;
   }
-  document.getElementById('scanBtn').addEventListener('click', scanNow);
-  </script>
+
+  data.networks.forEach(n => {
+    const cls =
+      n.score >= 75 ? 'secure' :
+      (n.score >= 45 ? 'moderate' : 'unsafe');
+
+    const levelText = n.level || (cls.charAt(0).toUpperCase() + cls.slice(1));
+    const bss = (n.bssids && n.bssids.length) ? n.bssids.join(', ') : '(none)';
+    const sp = (n.signal_percent === null || n.signal_percent === undefined) ? 'N/A' : n.signal_percent + '%';
+    const vendors = (n.vendors && n.vendors.length)
+      ? n.vendors.map(v => v.vendor).join(', ')
+      : 'Unknown';
+
+    const reasonsHtml = (n.reasons && n.reasons.length)
+      ? '<ul>' + n.reasons.map(r => `<li>${r}</li>`).join('') + '</ul>'
+      : '';
+
+    const isEvilTwin = (n.reasons || [])
+      .some(r => r.toLowerCase().includes('evil twin'));
+
+    const badges = [];
+    if (n.band) badges.push(n.band);
+    if (n.encryption) badges.push(n.encryption);
+    if (isEvilTwin) badges.push('Evil Twin Suspected');
+
+    const badgesHtml = badges.map(b => {
+      const extraClass = (b.toLowerCase().includes('evil')) ? ' badge-evil' : '';
+      return `<span class="badge${extraClass}">${b}</span>`;
+    }).join('');
+
+    const summaryClass = cls === 'unsafe' ? 'summary unsafe' : 'summary';
+
+    const html = `
+      <div class="card">
+        <div class="card-inner">
+          <div class="row">
+            <div>
+              <div class="ssid">
+                ${n.ssid || '(hidden)'}
+                <span>${n.band || ''}</span>
+              </div>
+              <div class="meta">BSSID(s): ${bss}</div>
+            </div>
+            <div class="score-block">
+              <div class="score-label">Threat Score</div>
+              <div class="score ${cls}">${n.score}</div>
+              <div class="level ${cls}"><span>${levelText}</span></div>
+            </div>
+          </div>
+
+          <div class="meta" style="margin-top:6px;">
+            Encryption: ${n.encryption} · Signal: ${sp} · Channel: ${n.channel || 'N/A'} · Vendor(s): ${vendors}
+          </div>
+
+          <div class="badges">
+            ${badgesHtml}
+          </div>
+
+          <div class="${summaryClass}">
+            ${n.summary || ''}
+          </div>
+
+          <div class="reasons">
+            ${reasonsHtml}
+          </div>
+        </div>
+      </div>
+    `;
+    container.insertAdjacentHTML('beforeend', html);
+  });
+};
+
+async function fetchScan(simulate) {
+  document.getElementById('status').textContent = 'Scanning nearby networks…';
+  try {
+    const url = simulate ? `/api/scan?simulate=${encodeURIComponent(simulate)}` : '/api/scan';
+    const r = await fetch(url);
+    if (!r.ok) throw new Error(await r.text());
+    const data = await r.json();
+    document.getElementById('status').textContent =
+      `Found ${data.networks.length} networks — ${data.timestamp}`;
+    renderNetworks(data);
+  } catch (e) {
+    document.getElementById('status').textContent = 'Scan failed: ' + e;
+    document.getElementById('networks').innerHTML = '';
+  }
+}
+
+document.getElementById('scanBtn').addEventListener('click', () => fetchScan(false));
+document.getElementById('evilBtn').addEventListener('click', () => fetchScan('evil'));
+</script>
 </body>
 </html>

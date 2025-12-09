@@ -1,0 +1,6 @@
+44:65:0D Apple, Inc.
+00:1A:2B Cisco Systems
+B8:27:EB Raspberry Pi Foundation
+60:EB:69 Intel Corporation
+FC:EC:DA TP-LINK
+3C:5A:B4 Samsung Electronics
